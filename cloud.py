@@ -115,6 +115,12 @@ def main():
                 d = bot.http_get_json(bot.GAME_URL.format(ext=past[-1]["ExternalID"]))
                 n = len((d.get("actions") or {}).get("actions") or [])
                 note(n > 0, f"live-stats feed (game {past[-1]['ExternalID']}: {n} events)")
+            now = bot.datetime.now()
+            for g in games:                       # recent / upcoming games, for diagnosis
+                if g["_start"] and abs((g["_start"] - now).days) <= 14:
+                    print(f"::notice::game {g.get('ExternalID')} | {g.get('game_date_txt')} {g.get('game_time')} | "
+                          f"{g.get('team_name_eng_1')} vs {g.get('team_name_eng_2')} | "
+                          f"{g.get('score_team1')}-{g.get('score_team2')} | type {g.get('game_type')} | isLive {g.get('isLive')}")
             nxt = bot.next_game(games)
             if nxt:
                 note(True, f"next game: {nxt.get('team_name_eng_1')} vs {nxt.get('team_name_eng_2')} {nxt.get('game_date_txt')} {nxt.get('game_time')}")
