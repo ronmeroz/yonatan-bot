@@ -210,6 +210,10 @@ class GameWatcher:
         parts = [f"{fmt_minutes(p.get('minutes'))} דק'", f"{p.get('points', 0)} נק'", f"{reb} ריב'"]
         if with_assists:
             parts.append(f"{p.get('ast', 0)} אס'")
+        pm = str(p.get("plusMinus") or "").strip()
+        if pm.lstrip("+-").isdigit():
+            n = int(pm)
+            parts.append(f"\u2066{'+' if n > 0 else ''}{n}\u2069 מדד")   # isolate so the sign shows correctly in RTL
         return " · ".join(parts)
 
     def live_clock(self):
