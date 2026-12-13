@@ -7,6 +7,7 @@ checks in or out of a game, using the league's live-stats feed on basket.co.il.
 Run:  python bot.py           (first run walks you through Telegram setup)
       python bot.py --check   (checks the league feed is reachable and shows the next game)
 """
+import html
 import json
 import os
 import socket
@@ -413,6 +414,9 @@ def team_games(cfg, schedule):
     out = []
     for block in schedule or []:
         for g in block.get("games") or []:
+            for k, v in list(g.items()):           # the site sends names like מכבי ת&quot;א
+                if isinstance(v, str) and "&" in v:
+                    g[k] = html.unescape(v)
             names = " ".join(str(g.get(k, "")) for k in
                              ("team_name_1", "team_name_2", "team_name_eng_1", "team_name_eng_2"))
             if any(m in names for m in cfg["team_match"]):
