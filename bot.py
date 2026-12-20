@@ -45,6 +45,13 @@ FLIP_HOLD_SEC = 10   # hold a sub ~1 poll so the stat crew's quick in/out correc
 PLAY_TYPES = {"shot", "freeThrow", "foul", "turnover", "rebound", "steal", "block", "jumpBall", "timeout"}
 
 
+def _fingerprint(a):
+    """What an event says - the stat crew may delete everything and re-enter it under the same ids."""
+    prm = a.get("parameters") or {}
+    return (a.get("type"), a.get("playerId"), a.get("teamId"), a.get("quarter"), a.get("quarterTime"),
+            prm.get("playerIn"), prm.get("playerOut"), prm.get("made"), prm.get("type"))
+
+
 def is_real_play(a):
     """The game is really on: a tip-off, or any play once the clock has run.
     (The stat crew enters lineups and sometimes test events up to an hour early,
@@ -157,7 +164,7 @@ class GameWatcher:
     def __init__(self, cfg, game):
         self.cfg = cfg
         self.game = game                    # schedule entry (from games_all.json)
-        self.seen = set()
+        self.seen = {}                      # event id -> fingerprint (ids can be reused after a wipe)
         self.on_court = False
         self.pending = []                   # player sub events waiting to settle
         self.quarter_started = set()
@@ -252,7 +259,9 @@ class GameWatcher:
             self.player_id, self.side = self._find_player(d)
 
         actions = sorted((d.get("actions") or {}).get("actions") or [], key=lambda a: a.get("id", 0))
-        if self.seen and not silent and (self.seen - {a.get("id") for a in actions}):
+        now = {a.get("id"): _fingerprint(a) for a in actions}
+        changed = any(aid not in now or now[aid] != fp for aid, fp in self.seen.items())
+        if self.seen and not silent and changed:
             had_play = bool(self.quarter_started_seen_play)
             log("feed events were deleted/corrected - rebuilding game state")
             self._reset()
@@ -263,7 +272,7 @@ class GameWatcher:
             aid = a.get("id")
             if aid in self.seen:
                 continue
-            self.seen.add(aid)
+            self.seen[aid] = now[aid]
             t, prm = a.get("type"), a.get("parameters") or {}
             if is_real_play(a):
                 self.quarter_started_seen_play.add(int(a.get("quarter") or 0))
