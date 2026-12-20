@@ -172,6 +172,13 @@ class GameWatcher:
         self.lineup_ids = set()             # Ramat Gan's starting five as it's being entered
         self.lineup_announced = False
         self.played = False
+        self.told_lineup = None             # what the group was told: "in" / "out" (survives feed resets)
+
+    def _reset(self):
+        """The stat crew deleted events (e.g. wiped a wrong lineup) - rebuild from the feed as it is now."""
+        keep = (self.player_id, self.side, self.told_lineup, self.roster_checked, self.played, self.last)
+        self.__init__(self.cfg, self.game)
+        (self.player_id, self.side, self.told_lineup, self.roster_checked, self.played, self.last) = keep
 
     # --- helpers
     def _find_player(self, d):
@@ -245,6 +252,13 @@ class GameWatcher:
             self.player_id, self.side = self._find_player(d)
 
         actions = sorted((d.get("actions") or {}).get("actions") or [], key=lambda a: a.get("id", 0))
+        if self.seen and not silent and (self.seen - {a.get("id") for a in actions}):
+            had_play = bool(self.quarter_started_seen_play)
+            log("feed events were deleted/corrected - rebuilding game state")
+            self._reset()
+            if had_play:                      # mid-game: catch up quietly, no repeats
+                self.process(d, silent=True)
+                return []
         for a in actions:
             aid = a.get("id")
             if aid in self.seen:
@@ -290,15 +304,19 @@ class GameWatcher:
 
         timed = self._resolve(force=silent or self.finished) + score_msgs + \
             self._flush_free_throws(force=silent or self.finished)
-        msgs += [m for _, m in sorted(timed, key=lambda x: x[0])]   # always in game order
+        msgs += [m for _, m in sorted(timed, key=lambda x: x[0]) if m]   # always in game order
 
         if not self.lineup_announced:
             if silent or self.quarter_started_seen_play or self.on_court:
                 self.lineup_announced = True
             elif self.player_id and len(self.lineup_ids) >= 5 and self.player_id not in self.lineup_ids:
                 self.lineup_announced = True
-                msgs.append(f"🪑 {self.cfg['player_short']} לא בחמישייה הפותחת נגד {self.opponent_name()}\n"
-                            f"אעדכן כשהוא ייכנס")
+                if self.told_lineup == "in":
+                    msgs.append(f"↩️ תיקון: {self.cfg['player_short']} בסוף לא בחמישייה הפותחת")
+                elif self.told_lineup is None:
+                    msgs.append(f"🪑 {self.cfg['player_short']} לא בחמישייה הפותחת נגד {self.opponent_name()}\n"
+                                f"אעדכן כשהוא ייכנס")
+                self.told_lineup = "out"
 
         if not silent and self.started and not self.roster_checked:
             self.roster_checked = True
@@ -381,15 +399,20 @@ class GameWatcher:
         where = f"{fmt_period(q)} · {fmt_clock(qt)}"
         if went_in:
             if lineup and q == 1 and 1 not in self.quarter_started_seen_play:
-                return (f"🔥 {self.cfg['player_display']} בחמישייה הפותחת נגד {self.opponent_name()}!\n"
-                        + (f"שריקת פתיחה ב-{self.game['game_time']}" if self.game.get("game_time") else ""))
+                before, self.told_lineup = self.told_lineup, "in"
+                if before == "in":
+                    return None
+                head = (f"↩️ תיקון: {self.cfg['player_display']} כן בחמישייה הפותחת! 🔥" if before == "out"
+                        else f"🔥 {self.cfg['player_display']} בחמישייה הפותחת נגד {self.opponent_name()}!")
+                return head + (f"\nשריקת פתיחה ב-{self.game['game_time']}" if self.game.get("game_time") else "")
             elif lineup:
                 head = f"🟢 {self.cfg['player_display']} פותח את {fmt_period(q)}!"
             else:
                 head = f"🟢 {self.cfg['player_display']} נכנס למגרש!"
             return f"{head}\n{where}\n{self.score_line()}"
         if lineup and q == 1 and 1 not in self.quarter_started_seen_play:
-            return f"↩️ תיקון: {self.cfg['player_short']} בסוף לא בחמישייה הפותחת"
+            before, self.told_lineup = self.told_lineup, "out"
+            return None if before != "in" else f"↩️ תיקון: {self.cfg['player_short']} בסוף לא בחמישייה הפותחת"
         stats = self.stat_line()
         tail = f"\nעד עכשיו: {stats}" if stats else ""
         return f"⚪ {self.cfg['player_short']} ירד לספסל\n{where}\n{self.score_line()}{tail}"
