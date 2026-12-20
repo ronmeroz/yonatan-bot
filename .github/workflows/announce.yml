@@ -1,0 +1,30 @@
+name: Announce
+
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: "Message to send to all subscribers"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TZ: Asia/Jerusalem
+      PYTHONIOENCODING: utf-8
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      ANNOUNCE: ${{ inputs.text }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python cloud.py

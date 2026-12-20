@@ -142,6 +142,14 @@ def main():
 
     stored = load_state(token)
 
+    announce = os.environ.get("ANNOUNCE", "").strip()
+    if announce:                                   # one-off message to all subscribers (read-only on state)
+        tg = bot.Telegram(token)
+        ids = stored.get("chat_ids") or []
+        ok = sum(1 for c in ids if tg.send(c, announce))
+        print(f"::notice::announcement sent to {ok}/{len(ids)} chats")
+        sys.exit(0 if ok == len(ids) and ids else 1)
+
     final_ext = os.environ.get("FINAL_GAME", "").strip()
     if final_ext:                                  # one-off: (re)send the final summary of a game
         cfg = dict(bot.DEFAULTS, **CLOUD_SETTINGS, telegram_token=token, chat_ids=stored.get("chat_ids") or [])
