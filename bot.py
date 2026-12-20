@@ -43,6 +43,19 @@ PERIOD_START_TIMES = {"10:00", "05:00"}
 SETTLE_TIMEOUT_SEC = 120
 FLIP_HOLD_SEC = 10   # hold a sub ~1 poll so the stat crew's quick in/out corrections cancel out
 PLAY_TYPES = {"shot", "freeThrow", "foul", "turnover", "rebound", "steal", "block", "jumpBall", "timeout"}
+
+
+def is_real_play(a):
+    """The game is really on: a tip-off, or any play once the clock has run.
+    (The stat crew enters lineups and sometimes test events up to an hour early,
+    with the clock still at 10:00 - on 20/12 a 'foul' at 10:00 fired a false tip-off.)"""
+    t = a.get("type")
+    if t == "jumpBall":
+        return True
+    if t not in PLAY_TYPES:
+        return False
+    q = int(a.get("quarter") or 0)
+    return a.get("quarterTime") != ("10:00" if q <= 4 else "05:00")
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/130.0 Safari/537.36")
 
@@ -238,7 +251,7 @@ class GameWatcher:
                 continue
             self.seen.add(aid)
             t, prm = a.get("type"), a.get("parameters") or {}
-            if t in PLAY_TYPES:
+            if is_real_play(a):
                 self.quarter_started_seen_play.add(int(a.get("quarter") or 0))
             if t == "game" and prm.get("type") == "start-of-game":
                 self.started = True
@@ -369,7 +382,7 @@ class GameWatcher:
         if went_in:
             if lineup and q == 1 and 1 not in self.quarter_started_seen_play:
                 return (f"🔥 {self.cfg['player_display']} בחמישייה הפותחת נגד {self.opponent_name()}!\n"
-                        f"המשחק עולה בעוד כמה דקות")
+                        + (f"שריקת פתיחה ב-{self.game['game_time']}" if self.game.get("game_time") else ""))
             elif lineup:
                 head = f"🟢 {self.cfg['player_display']} פותח את {fmt_period(q)}!"
             else:
@@ -596,7 +609,7 @@ class Bot:
                 if first:
                     first = False
                     # lineups are entered before tip-off, so only real play means we joined late
-                    already_running = any(a.get("type") in PLAY_TYPES for a in
+                    already_running = any(is_real_play(a) for a in
                                           (d.get("actions") or {}).get("actions") or [])
                     if already_running:
                         # joined mid-game: catch up silently, then send one status message
