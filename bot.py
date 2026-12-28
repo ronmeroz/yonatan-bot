@@ -282,6 +282,9 @@ class GameWatcher:
                 self.quarter_started.add(int(a.get("quarter") or 0))
             elif t == "game" and prm.get("type") == "end-of-game":
                 self.finished = True
+            elif t == "quarter" and prm.get("type") == "end-of-quarter" and int(a.get("quarter") or 0) == 2 \
+                    and 2 in self.quarter_started_seen_play:
+                score_msgs.append((a.get("id", 0), "HALFTIME"))       # text built after this snapshot is read
             if t == "substitution" and int(a.get("quarter") or 0) == 1 and a.get("quarterTime") == "10:00" \
                     and 1 not in self.quarter_started_seen_play and self._is_rg_team(a.get("teamId")):
                 if prm.get("playerIn"):
@@ -313,6 +316,7 @@ class GameWatcher:
 
         timed = self._resolve(force=silent or self.finished) + score_msgs + \
             self._flush_free_throws(force=silent or self.finished)
+        timed = [(i, self._halftime_msg() if m == "HALFTIME" else m) for i, m in timed]
         msgs += [m for _, m in sorted(timed, key=lambda x: x[0]) if m]   # always in game order
 
         if not self.lineup_announced:
@@ -332,6 +336,14 @@ class GameWatcher:
             if not self.player_id:
                 msgs.append(f"ℹ️ {self.cfg['player_display']} לא מופיע ברשימת השחקנים של המשחק נגד {self.opponent_name()}.")
         return [] if silent else msgs
+
+    def _halftime_msg(self):
+        st = self.stat_line(with_assists=True)
+        if self.played and st:
+            tail = f"\n{self.cfg['player_short']}: {st}"
+        else:
+            tail = f"\n{self.cfg['player_short']} עוד לא נכנס" if self.player_id else ""
+        return f"⏸️ מחצית: {self.score_line()}{tail}"
 
     def _shot_msg(self, a):
         prm = a.get("parameters") or {}
